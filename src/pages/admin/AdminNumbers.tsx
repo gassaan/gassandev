@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Trash2, Upload } from 'lucide-react'
+import { BadgeDollarSign, Plus, Trash2, Upload } from 'lucide-react'
 import { dataService } from '@/data'
 import type { Category, NumberStatus, PhoneNumber, Provider } from '@/types'
 import { formatMsisdn } from '@/utils/format'
 import { AddNumberModal } from '@/pages/admin/AddNumberModal'
 import { BulkAddModal } from '@/pages/admin/BulkAddModal'
+import { RecordSaleModal } from '@/pages/admin/RecordSaleModal'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 
@@ -27,6 +28,9 @@ export function AdminNumbers() {
   const [showBulkAdd, setShowBulkAdd] = useState(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false)
+  // The numbers a sale is being recorded against — one from a row button, or
+  // the whole selection from the bulk bar. Empty means the dialog is closed.
+  const [recordingSale, setRecordingSale] = useState<PhoneNumber[]>([])
   // Buffers the tag inputs while typing so a comma-separated list mid-edit
   // (e.g. "Triple 7, Mir") isn't clobbered by re-deriving from the array on
   // every keystroke; committed to the number — and cleared — on blur.
@@ -105,6 +109,12 @@ export function AdminNumbers() {
     await dataService.deleteNumber(id)
   }
 
+  function handleSaleRecorded(soldIds: string[]) {
+    const idSet = new Set(soldIds)
+    setNumbers((prev) => prev.map((n) => (idSet.has(n.id) ? { ...n, status: 'sold' } : n)))
+    setSelected(new Set())
+  }
+
   async function handleBulkMarkSold() {
     const ids = [...selected]
     setNumbers((prev) => prev.map((n) => (ids.includes(n.id) ? { ...n, status: 'sold' } : n)))
@@ -178,6 +188,13 @@ export function AdminNumbers() {
         <div className="flex items-center gap-2 rounded-xl border border-lagoon bg-lagoon-soft px-3 py-2">
           <span className="text-sm font-medium text-ink">{selected.size} selected</span>
           <div className="ml-auto flex gap-2">
+            <button
+              type="button"
+              onClick={() => setRecordingSale(numbers.filter((n) => selected.has(n.id)))}
+              className="flex h-8 items-center gap-1.5 rounded-full bg-lagoon px-3 text-xs font-semibold text-sand"
+            >
+              <BadgeDollarSign size={14} /> Record sale
+            </button>
             <button type="button" onClick={handleBulkMarkSold} className="h-8 rounded-full bg-surface px-3 text-xs font-semibold text-ink">
               Mark sold
             </button>
@@ -326,14 +343,27 @@ export function AdminNumbers() {
                     />
                   </td>
                   <td className="p-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(n.id)}
-                      aria-label={`Delete ${formatMsisdn(n.msisdn)}`}
-                      className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-danger/10 hover:text-danger"
-                    >
-                      <Trash2 size={15} />
-                    </button>
+                    <div className="flex items-center justify-end gap-1">
+                      {n.status !== 'sold' && (
+                        <button
+                          type="button"
+                          onClick={() => setRecordingSale([n])}
+                          aria-label={`Record a sale for ${formatMsisdn(n.msisdn)}`}
+                          title="Record a sale"
+                          className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-lagoon-soft hover:text-lagoon"
+                        >
+                          <BadgeDollarSign size={15} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(n.id)}
+                        aria-label={`Delete ${formatMsisdn(n.msisdn)}`}
+                        className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-danger/10 hover:text-danger"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))
@@ -347,6 +377,13 @@ export function AdminNumbers() {
       )}
       {showBulkAdd && (
         <BulkAddModal onClose={() => setShowBulkAdd(false)} onAdded={(added) => setNumbers((prev) => [...added, ...prev])} />
+      )}
+      {recordingSale.length > 0 && (
+        <RecordSaleModal
+          numbers={recordingSale}
+          onClose={() => setRecordingSale([])}
+          onRecorded={(_order, soldIds) => handleSaleRecorded(soldIds)}
+        />
       )}
       {confirmDeleteId && (
         <ConfirmDialog

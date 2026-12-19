@@ -5,6 +5,7 @@ import type {
   NewNumberInput,
   NewOrderInput,
   NumberCounts,
+  OffsiteSaleInput,
 } from '@/data/dataService'
 import type { NumberFilters, Order, OrderStatus, PageView, PhoneNumber } from '@/types'
 import { getSellingPrice } from '@/utils/format'
@@ -37,7 +38,15 @@ function readOrders(): Order[] {
   const raw = localStorage.getItem(ORDERS_KEY)
   if (!raw) return []
   try {
-    return JSON.parse(raw) as Order[]
+    // Orders stored before channels existed have neither field. Filled in on
+    // read rather than migrated in place: every one of them predates the
+    // admin's ability to record a sale anywhere else, so 'website' is not a
+    // guess, and nothing has to rewrite storage to make the types hold.
+    return (JSON.parse(raw) as Order[]).map((o) => ({
+      ...o,
+      channel: o.channel ?? 'website',
+      note: o.note ?? null,
+    }))
   } catch {
     return []
   }
@@ -236,10 +245,45 @@ export class LocalDataService implements DataService {
       items: input.items,
       total: input.total,
       status: 'new',
+      channel: 'website',
+      note: null,
       createdAt: new Date().toISOString(),
     }
     orders.push(order)
     writeOrders(orders)
+    return order
+  }
+
+  async recordOffsiteSale(input: OffsiteSaleInput): Promise<Order> {
+    const idSet = new Set(input.numberIds)
+    const sold = readNumbers().filter((n) => idSet.has(n.id))
+    if (sold.length === 0) throw new Error('Select at least one number to record a sale against.')
+
+    const order: Order = {
+      id: makeId(),
+      orderRef: makeOrderRef(),
+      customerName: input.buyerName?.trim() || 'Not recorded',
+      customerContact: input.buyerContact?.trim() ?? '',
+      items: sold.map((n) => ({
+        msisdn: n.msisdn,
+        provider: n.provider,
+        category: n.category,
+        price: getSellingPrice(n),
+      })),
+      total: input.total,
+      // Nothing is left to chase on a sale that already happened, so it
+      // counts towards revenue immediately rather than waiting to be
+      // marked off the way a website order does.
+      status: 'completed',
+      channel: input.channel,
+      note: input.note?.trim() || null,
+      createdAt: input.soldAt ?? new Date().toISOString(),
+    }
+
+    const orders = readOrders()
+    orders.push(order)
+    writeOrders(orders)
+    writeNumbers(readNumbers().map((n) => (idSet.has(n.id) ? { ...n, status: 'sold' } : n)))
     return order
   }
 

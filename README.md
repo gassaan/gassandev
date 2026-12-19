@@ -25,7 +25,7 @@ Admin auth switches on the same signal, so the database and the login never disa
 ## Connecting Supabase
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. **SQL Editor → New query** → paste `supabase/schema.sql` → Run. Optionally run `supabase/seed.sql` too, to load the 30 example numbers so the shop isn't empty on day one.
+2. **SQL Editor → New query** → paste `supabase/schema.sql` → Run. Optionally run `supabase/seed.sql` too, to load the 30 example numbers so the shop isn't empty on day one. An existing project set up before a feature landed needs that feature's own file instead — `supabase/sales-channels.sql`, `supabase/pattern-tags-dv.sql`, `supabase/grades.sql`, `supabase/analytics.sql` — each of which is idempotent and says at the top when it is needed.
 3. **Authentication → Users → Add user** to create your admin login. Leave public sign-ups disabled — the app never exposes a sign-up form, and this is the only account that can edit stock.
 4. **Project Settings → API** gives you the project URL and the browser-safe key. Supabase has renamed its keys: what this project calls the **anon** key (including the variable name) now appears in the dashboard as the **publishable** key, `sb_publishable_…` — that is the one to copy. The **secret** key, `sb_secret_…`, is the renamed `service_role`; it bypasses every policy and must never reach this project. The project URL may sit under **Settings → Data API** rather than on the API keys screen.
 5. Locally: copy `.env.example` to `.env.local` and fill both values.
@@ -155,6 +155,14 @@ The Open Graph image is the one deliberate exception: `og:image` must be a fully
 The admin dashboard reports both over Today / This month / All time.
 
 **Sales** are computed from the `orders` table. Revenue counts only orders marked **completed**, not every order placed — an order is an intent submitted at checkout, and fulfilment happens later on WhatsApp, so counting them all would inflate takings with abandoned and cancelled ones. Money not yet confirmed appears separately as "awaiting confirmation", so revenue is never mysteriously zero. Marking orders off in the Orders tab is what feeds the revenue figure.
+
+**Sales made away from the website** are recorded by hand, because nothing else can see them. Numbers sold on Facebook Marketplace, in a Viber group, over WhatsApp or across the counter never touch the checkout, so without this they left the shop as a status flipped to "sold" and no record of the money at all. On the Numbers tab, each available number has a **Record a sale** button (and the bulk bar has one for a whole selection): pick the channel, enter **what you actually received** rather than the asking price, set the day it sold, and optionally note the buyer. That writes a completed order and marks the numbers sold in one step.
+
+The dashboard then shows **Where sales come from** — revenue, share and count per channel for the chosen period, computed from the same completed orders as the headline revenue figure, so the parts always add up to the whole. The Orders tab gains a channel badge and a filter, since website orders are a queue of people waiting to be answered while recorded sales are already finished, and mixing them buries the queue.
+
+Each recorded sale keeps both numbers — what the number was listed at and what came in — so the order card can name the gap. That is the figure worth watching: it tells you what each channel is really costing you in discount.
+
+> Projects created before this existed need `supabase/sales-channels.sql` run once in the SQL editor. Until then the Record a sale button fails, because the `channel` and `note` columns are not there yet. Everything else keeps working.
 
 **Traffic** is first-party: page views are recorded into your own Supabase by `usePageViewTracking`, so no third-party analytics service is involved and no data leaves your project. Run `supabase/analytics.sql` to enable it; until then the dashboard says so rather than erroring, and the rest of the page still works.
 
