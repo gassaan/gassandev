@@ -156,6 +156,14 @@ The admin dashboard reports both over Today / This month / All time.
 
 **Sales** are computed from the `orders` table. Revenue counts only orders marked **completed**, not every order placed — an order is an intent submitted at checkout, and fulfilment happens later on WhatsApp, so counting them all would inflate takings with abandoned and cancelled ones. Money not yet confirmed appears separately as "awaiting confirmation", so revenue is never mysteriously zero. Marking orders off in the Orders tab is what feeds the revenue figure.
 
+### Keeping the database awake
+
+The free Supabase tier pauses a project after seven days with no database activity, and the shop does not fail in a way anyone notices: GitHub Pages keeps serving the front end perfectly while every visitor gets "Couldn't load numbers". This site sat like that from October to December 2026 before anyone spotted it.
+
+`.github/workflows/keep-awake.yml` runs a real `select` against the `numbers` table every Monday and Thursday, which resets the pause timer, and **fails the run if the query doesn't come back** — so GitHub emails you. The second half matters more than the first: it turns a silent outage into a notification. It reuses the two secrets the deploy workflow already has, so there is nothing to configure, and you can prove it works from Actions → Keep the database awake → Run workflow.
+
+It is not a guarantee. GitHub disables scheduled workflows in a repository with no commits for 60 days; this repository went 74 days without one, so the workflow would itself have been switched off during that stretch. GitHub emails the owner when it disables one — act on that notice. If the shop is earning, **Supabase Pro never pauses**, and that is the only real fix.
+
 **Sales made away from the website** are recorded by hand, because nothing else can see them. Numbers sold on Facebook Marketplace, in a Viber group, over WhatsApp or across the counter never touch the checkout, so without this they left the shop as a status flipped to "sold" and no record of the money at all. On the Numbers tab, each available number has a **Record a sale** button (and the bulk bar has one for a whole selection): pick the channel, enter **what you actually received** rather than the asking price, set the day it sold, and optionally note the buyer. That writes a completed order and marks the numbers sold in one step.
 
 The dashboard then shows **Where sales come from** — revenue, share and count per channel for the chosen period, computed from the same completed orders as the headline revenue figure, so the parts always add up to the whole. The Orders tab gains a channel badge and a filter, since website orders are a queue of people waiting to be answered while recorded sales are already finished, and mixing them buries the queue.

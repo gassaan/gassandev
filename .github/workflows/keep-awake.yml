@@ -1,0 +1,93 @@
+# The free Supabase tier pauses a project after 7 days with no database
+# activity. The front end is static files on GitHub Pages, so it carries on
+# serving perfectly while the database behind it sleeps — every visitor gets
+# "Couldn't load numbers" and nothing tells the owner. That is exactly how the
+# shop sat broken from October to December 2026.
+#
+# This runs a real query against the database twice a week, which resets that
+# timer, and fails loudly if the query doesn't come back. The second half is
+# arguably the more valuable one: a failed run emails the repository owner, so
+# an outage becomes a notification instead of something you find out about by
+# opening your own shop on your phone.
+#
+# IT IS NOT A GUARANTEE. GitHub disables scheduled workflows in a repository
+# that has had no commits for 60 days, and emails the owner when it does. This
+# repository went 74 days without a commit, so this workflow would itself have
+# been switched off during that stretch. Treat the disable notice as something
+# to act on, and if the shop is earning, Supabase Pro never pauses at all.
+
+name: Keep the database awake
+
+on:
+  schedule:
+    # Monday and Thursday, 07:17 UTC — just past noon in Malé. The longest gap
+    # is Thursday to Monday, four days, comfortably inside the seven-day pause
+    # window even if one run is skipped entirely.
+    #
+    # 07:17 rather than 07:00 on purpose: GitHub queues scheduled runs, and the
+    # top of the hour is when every cron in the world fires at once. A run
+    # delayed by twenty minutes doesn't matter here, but there is no reason to
+    # join that queue.
+    - cron: '17 7 * * 1,4'
+  # So you can prove it works now instead of waiting until Monday:
+  # Actions tab → Keep the database awake → Run workflow.
+  workflow_dispatch:
+
+# Nothing is checked out and nothing is written. The job only needs to make one
+# outbound request.
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Query the numbers table
+        env:
+          # The same two secrets the deploy workflow already uses, so there is
+          # nothing new to configure. The anon key is public by design — it
+          # ships inside the client bundle — and row level security is what
+          # protects the data. GitHub masks it in logs regardless.
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${SUPABASE_URL}" ] || [ -z "${SUPABASE_ANON_KEY}" ]; then
+            echo "::error::VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY is not set."
+            echo "Add them under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+
+          # A real SELECT, not a health endpoint. The pause timer tracks
+          # database activity, so the request has to reach Postgres to count —
+          # and a query that actually returns a row proves the whole path is
+          # alive, not just that the host answers.
+          #
+          # `numbers` is publicly readable under RLS (see supabase/schema.sql),
+          # so the anon key is enough and no service key is involved anywhere.
+          status=$(curl -sS -o /tmp/ping-body.txt -w '%{http_code}' \
+            --max-time 30 --retry 2 --retry-delay 10 --retry-connrefused \
+            -H "apikey: ${SUPABASE_ANON_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+            "${SUPABASE_URL}/rest/v1/numbers?select=id&limit=1")
+
+          if [ "$status" != "200" ]; then
+            echo "::error::Database did not answer — HTTP ${status}."
+            echo "A paused project, a rotated key, or a deleted table all land here."
+            echo "Check the Supabase dashboard: if it says Project paused, hit Restore."
+            # The body is a PostgREST error at this point, not shop data, and it
+            # usually names the cause outright.
+            head -c 500 /tmp/ping-body.txt || true
+            exit 1
+          fi
+
+          # A 200 with an empty array means the query ran but the catalogue is
+          # empty. That still counts as activity, so it is not a failure — but
+          # it is worth saying out loud, because a shop with no stock looks
+          # identical to a broken one from the outside.
+          if [ "$(cat /tmp/ping-body.txt)" = "[]" ]; then
+            echo "::warning::Database is awake, but the numbers table is empty."
+          fi
+
+          echo "Database is awake. Next ping Monday or Thursday."
