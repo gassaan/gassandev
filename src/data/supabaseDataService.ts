@@ -5,6 +5,7 @@ import type {
   NewNumberInput,
   NewOrderInput,
   NumberCounts,
+  OffsiteSaleInput,
 } from '@/data/dataService'
 import type {
   Category,
@@ -15,6 +16,7 @@ import type {
   PageView,
   PhoneNumber,
   Provider,
+  SalesChannel,
 } from '@/types'
 
 interface NumberRow {
@@ -46,6 +48,9 @@ interface OrderRow {
   items: Order['items']
   total: number | string
   status: OrderStatus
+  /** Absent on projects that have not run supabase/sales-channels.sql yet. */
+  channel: SalesChannel | null
+  note: string | null
   created_at: string
 }
 
@@ -78,6 +83,11 @@ function toOrder(row: OrderRow): Order {
     items: row.items,
     total: num(row.total),
     status: row.status,
+    // A project that has not run the channels migration returns neither
+    // column. Every order it holds was placed through checkout, so reading
+    // the absence as 'website' is a fact about those rows, not a default.
+    channel: row.channel ?? 'website',
+    note: row.note ?? null,
     createdAt: row.created_at,
   }
 }
@@ -341,8 +351,62 @@ export class SupabaseDataService implements DataService {
       items: input.items,
       total: input.total,
       status: 'new',
+      channel: 'website',
+      note: null,
       createdAt: new Date().toISOString(),
     }
+  }
+
+  async recordOffsiteSale(input: OffsiteSaleInput): Promise<Order> {
+    if (input.numberIds.length === 0) {
+      throw new Error('Select at least one number to record a sale against.')
+    }
+
+    const { data: rows, error: readError } = await this.numbers()
+      .select('*')
+      .in('id', input.numberIds)
+    if (readError) throw new Error(readError.message)
+    const sold = (rows as NumberRow[]).map(toNumber)
+    if (sold.length === 0) throw new Error('Those numbers are no longer in the catalogue.')
+
+    const orderRef = `SN-${Math.floor(1000 + Math.random() * 9000)}`
+    const row = {
+      order_ref: orderRef,
+      customer_name: input.buyerName?.trim() || 'Not recorded',
+      customer_contact: input.buyerContact?.trim() ?? '',
+      items: sold.map((n) => ({
+        msisdn: n.msisdn,
+        provider: n.provider,
+        category: n.category,
+        price: n.promoPrice ?? n.price,
+      })),
+      total: input.total,
+      // Already happened, so there is nothing to chase: it counts towards
+      // revenue on save instead of waiting to be marked off by hand.
+      status: 'completed' as const,
+      channel: input.channel,
+      note: input.note?.trim() || null,
+      created_at: input.soldAt ?? new Date().toISOString(),
+    }
+
+    // Staff can read orders back, so unlike createOrder this one selects.
+    const { data, error } = await this.client.from('orders').insert(row).select().single()
+    if (error) throw new Error(error.message)
+
+    // Two statements, not a transaction: PostgREST has no multi-table write.
+    // The order is written first on purpose — if this second call fails, the
+    // money is on the books and the number is merely still listed, which the
+    // admin can see and fix. The reverse order would lose the sale silently.
+    const { error: soldError } = await this.numbers()
+      .update({ status: 'sold' })
+      .in('id', input.numberIds)
+    if (soldError) {
+      throw new Error(
+        `Sale saved, but the numbers are still listed as available. Mark them sold by hand. (${soldError.message})`,
+      )
+    }
+
+    return toOrder(data as OrderRow)
   }
 
   async recordPageView(view: Omit<PageView, 'createdAt'>) {

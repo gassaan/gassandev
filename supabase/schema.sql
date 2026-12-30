@@ -58,10 +58,33 @@ create table if not exists public.orders (
   id uuid primary key default gen_random_uuid(),
   order_ref text not null,
   customer_name text not null,
-  customer_contact text not null check (customer_contact ~ '^[0-9]{7}$'),
+  -- Website checkout collects a 7-digit local mobile and the constraint below
+  -- still holds it to that. A sale recorded by hand from Facebook or a walk-in
+  -- carries whatever identifies the buyer there, or nothing at all.
+  customer_contact text not null,
   items jsonb not null,
   total numeric(12, 2) not null check (total >= 0),
   status order_status not null default 'new',
+  -- Where the sale came from. 'website' is the only value the shop writes by
+  -- itself; the rest are typed into the admin after a number sold somewhere
+  -- we don't control, which is the only way those sales reach revenue.
+  -- Text with a check rather than an enum: the owner will add channels as
+  -- they start selling in new places, and extending a check is one ALTER
+  -- while extending an enum is a migration people get wrong.
+  channel text not null default 'website'
+    check (channel in ('website', 'facebook', 'instagram', 'viber', 'whatsapp', 'in_person', 'other')),
+  -- Off-site sales only: which group, who introduced them, what was agreed.
+  note text,
+  -- The website's own orders must still carry a reachable local mobile; an
+  -- off-site sale may carry anything, including nothing.
+  constraint orders_contact_shape check (
+    case when channel = 'website'
+      then customer_contact ~ '^[0-9]{7}$'
+      else char_length(customer_contact) <= 120
+    end
+  ),
+  -- Defaults to now, but an off-site sale recorded three days late is set to
+  -- the day it actually happened, or every daily total is wrong twice over.
   created_at timestamptz not null default now()
 );
 
@@ -74,6 +97,7 @@ create index if not exists numbers_selling_price_idx on public.numbers (selling_
 create index if not exists numbers_created_at_idx on public.numbers (created_at desc);
 create index if not exists numbers_featured_idx on public.numbers (is_featured) where is_featured;
 create index if not exists orders_created_at_idx on public.orders (created_at desc);
+create index if not exists orders_channel_idx on public.orders (channel);
 
 -- ------------------------------------------------------ row level security --
 

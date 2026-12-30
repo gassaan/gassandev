@@ -4,6 +4,7 @@ import type { NumberCounts } from '@/data'
 import { dataService } from '@/data'
 import type { Order, PageView } from '@/types'
 import { formatCurrency, formatMsisdn } from '@/utils/format'
+import { channelBadgeClass, channelFullLabel, channelLabel } from '@/utils/channels'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 
 type Period = 'today' | 'month' | 'all'
@@ -73,6 +74,26 @@ export function AdminDashboard() {
     }
   }, [orders, period])
 
+  /**
+   * Revenue per channel for the period. Counts the same completed orders the
+   * headline figure does, so the parts always add up to the whole — a
+   * breakdown that disagrees with the number above it is worse than none.
+   */
+  const byChannel = useMemo(() => {
+    const since = periodStart(period).toISOString()
+    const completed = orders.filter((o) => o.createdAt >= since && o.status === 'completed')
+    const totals = new Map<string, { revenue: number; count: number }>()
+    for (const o of completed) {
+      const prev = totals.get(o.channel) ?? { revenue: 0, count: 0 }
+      totals.set(o.channel, { revenue: prev.revenue + o.total, count: prev.count + 1 })
+    }
+    const rows = [...totals.entries()]
+      .map(([channel, v]) => ({ channel, ...v }))
+      .sort((a, b) => b.revenue - a.revenue)
+    const total = rows.reduce((sum, r) => sum + r.revenue, 0)
+    return { rows, total }
+  }, [orders, period])
+
   const traffic = useMemo(() => {
     const sessions = new Set(views.map((v) => v.sessionId))
     const byPath = new Map<string, number>()
@@ -139,9 +160,57 @@ export function AdminDashboard() {
           />
         </div>
         <p className="mt-2 text-xs text-muted">
-          Revenue counts orders you have marked <strong className="text-ink">completed</strong>. Mark
-          them off in Orders as you confirm each one on WhatsApp, or this stays at zero.
+          Revenue counts orders you have marked <strong className="text-ink">completed</strong>, plus
+          every sale recorded from elsewhere. Mark website orders off in Orders as you confirm each
+          one on WhatsApp, or they stay out of this figure.
         </p>
+      </section>
+
+      <section>
+        <h2 className="mb-3 font-display text-lg font-semibold text-ink">
+          Where sales come from{' '}
+          <span className="font-sans text-sm font-normal text-muted">· {PERIOD_LABELS[period]}</span>
+        </h2>
+
+        {byChannel.rows.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-border bg-surface/50 px-4 py-8 text-center text-sm text-muted">
+            No completed sales in this period yet. Sold a number on Facebook or in person? Record it
+            from <Link to="/admin/numbers" className="font-medium text-lagoon hover:underline">Numbers</Link>{' '}
+            and it will count here.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {byChannel.rows.map((row) => {
+              const share = byChannel.total > 0 ? row.revenue / byChannel.total : 0
+              return (
+                <div key={row.channel} className="rounded-xl border border-border bg-surface p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${channelBadgeClass(row.channel)}`}>
+                      {channelLabel(row.channel)}
+                    </span>
+                    <span className="font-numeric text-sm font-semibold text-ink">
+                      MVR {formatCurrency(row.revenue)}
+                    </span>
+                  </div>
+                  {/* One hue at varying strength rather than a colour per
+                      channel: this is a share of one total, and seven brand
+                      colours would read as seven unrelated things — none of
+                      which would pass contrast on this page anyway. */}
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted/15">
+                    <div
+                      className="h-full rounded-full bg-lagoon"
+                      style={{ width: `${Math.max(share * 100, 2)}%` }}
+                    />
+                  </div>
+                  <p className="mt-1.5 text-xs text-muted">
+                    {Math.round(share * 100)}% of takings · {row.count} sale{row.count === 1 ? '' : 's'} ·{' '}
+                    {channelFullLabel(row.channel)}
+                  </p>
+                </div>
+              )
+            })}
+          </div>
+        )}
       </section>
 
       <section>
