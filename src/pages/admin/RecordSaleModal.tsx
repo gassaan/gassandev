@@ -4,28 +4,8 @@ import { dataService } from '@/data'
 import type { Order, PhoneNumber, SalesChannel } from '@/types'
 import { OFFSITE_CHANNELS } from '@/utils/channels'
 import { formatCurrency, formatMsisdn, getSellingPrice } from '@/utils/format'
-
-const fieldClass =
-  'h-11 w-full rounded-xl border border-border bg-surface px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lagoon'
-
-/** Local YYYY-MM-DD, so the date box opens on today in Malé, not in UTC. */
-function todayLocal(): string {
-  const d = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
-/**
- * Noon local, deliberately. `new Date('2026-12-19')` is parsed as UTC
- * midnight, which in Malé is 5am the same day but in a negative offset would
- * land on the day before — a sale could file itself under the wrong date
- * purely by where the browser is. Noon is far enough from both edges that no
- * offset on earth moves the day.
- */
-function isoFromDateInput(value: string): string {
-  const [y, m, d] = value.split('-').map(Number)
-  return new Date(y, m - 1, d, 12, 0, 0).toISOString()
-}
+import { isFutureDate, isoFromDateInput, todayLocal } from '@/utils/saleDate'
+import { saleFieldClass as fieldClass } from '@/pages/admin/saleFieldClass'
 
 export function RecordSaleModal({
   numbers,
@@ -68,7 +48,7 @@ export function RecordSaleModal({
       setError('Pick the date the sale happened.')
       return
     }
-    if (isoFromDateInput(soldOn) > new Date().toISOString()) {
+    if (isFutureDate(soldOn)) {
       setError('That date is in the future.')
       return
     }

@@ -6,6 +6,7 @@ import type {
   NewOrderInput,
   NumberCounts,
   OffsiteSaleInput,
+  OrderPatch,
 } from '@/data/dataService'
 import type {
   Category,
@@ -443,6 +444,33 @@ export class SupabaseDataService implements DataService {
       .order('created_at', { ascending: false })
     if (error) throw new Error(error.message)
     return (data as OrderRow[]).map(toOrder)
+  }
+
+  async updateOrder(id: string, patch: OrderPatch): Promise<Order> {
+    // Only the keys the dialog actually changed are sent, so a field left
+    // alone is never rewritten with a value read a moment earlier — two
+    // people editing different fields of one sale do not clobber each other.
+    const row: Record<string, unknown> = {}
+    if (patch.total !== undefined) row.total = patch.total
+    if (patch.channel !== undefined) row.channel = patch.channel
+    if (patch.soldAt !== undefined) row.created_at = patch.soldAt
+    if (patch.buyerName !== undefined) row.customer_name = patch.buyerName.trim() || 'Not recorded'
+    if (patch.buyerContact !== undefined) row.customer_contact = patch.buyerContact.trim()
+    if (patch.note !== undefined) row.note = patch.note?.trim() || null
+    if (Object.keys(row).length === 0) {
+      const { data, error } = await this.client.from('orders').select('*').eq('id', id).single()
+      if (error) throw new Error(error.message)
+      return toOrder(data as OrderRow)
+    }
+
+    const { data, error } = await this.client
+      .from('orders')
+      .update(row)
+      .eq('id', id)
+      .select()
+      .single()
+    if (error) throw new Error(error.message)
+    return toOrder(data as OrderRow)
   }
 
   async updateOrderStatus(id: string, status: OrderStatus) {

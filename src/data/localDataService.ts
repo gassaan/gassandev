@@ -6,6 +6,7 @@ import type {
   NewOrderInput,
   NumberCounts,
   OffsiteSaleInput,
+  OrderPatch,
 } from '@/data/dataService'
 import type { NumberFilters, Order, OrderStatus, PageView, PhoneNumber } from '@/types'
 import { getSellingPrice } from '@/utils/format'
@@ -315,6 +316,31 @@ export class LocalDataService implements DataService {
 
   async listOrders(): Promise<Order[]> {
     return readOrders().sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  }
+
+  async updateOrder(id: string, patch: OrderPatch): Promise<Order> {
+    const orders = readOrders()
+    const idx = orders.findIndex((o) => o.id === id)
+    if (idx === -1) throw new Error('That sale is no longer here.')
+    const prev = orders[idx]
+    orders[idx] = {
+      ...prev,
+      total: patch.total ?? prev.total,
+      channel: patch.channel ?? prev.channel,
+      createdAt: patch.soldAt ?? prev.createdAt,
+      // An empty name falls back to the same placeholder the record dialog
+      // uses, so a cleared field reads as "nobody wrote it down" rather than
+      // leaving a blank where a name used to be.
+      customerName: patch.buyerName !== undefined
+        ? (patch.buyerName.trim() || 'Not recorded')
+        : prev.customerName,
+      customerContact: patch.buyerContact !== undefined
+        ? patch.buyerContact.trim()
+        : prev.customerContact,
+      note: patch.note !== undefined ? (patch.note?.trim() || null) : prev.note,
+    }
+    writeOrders(orders)
+    return orders[idx]
   }
 
   async updateOrderStatus(id: string, status: OrderStatus): Promise<Order> {

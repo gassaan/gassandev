@@ -170,6 +170,8 @@ The dashboard then shows **Where sales come from** — revenue, share and count 
 
 Each recorded sale keeps both numbers — what the number was listed at and what came in — so the order card can name the gap. That is the figure worth watching: it tells you what each channel is really costing you in discount.
 
+**Correcting a sale** is the pencil button on any order card. How much it offers depends on where the sale came from, and the split is deliberate. A sale recorded by hand has no evidence behind any of its fields, so the amount, channel, date, buyer and note can all be fixed — a mistyped figure should not need the Supabase table editor. A website order is different: its buyer, contact and date were written by the checkout from what the customer entered, and overwriting them here would replace evidence with a staff member's memory, so they are shown but locked. Its **amount** is editable, because the checkout records what was asked before any haggling at handover, and marking an order completed otherwise books the asking price as revenue the shop never took. Correct it and the card shows the discount instead of hiding it.
+
 > Projects created before this existed need `supabase/sales-channels.sql` run once in the SQL editor. Until then the Record a sale button fails, because the `channel` and `note` columns are not there yet. Everything else keeps working.
 
 **Traffic** is first-party: page views are recorded into your own Supabase by `usePageViewTracking`, so no third-party analytics service is involved and no data leaves your project. Run `supabase/analytics.sql` to enable it; until then the dashboard says so rather than erroring, and the rest of the page still works.
