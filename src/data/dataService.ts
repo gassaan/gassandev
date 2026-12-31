@@ -55,6 +55,27 @@ export interface OffsiteSaleInput {
 }
 
 /**
+ * A correction to a sale already on the books. Every field is optional: the
+ * dialog sends only what changed.
+ *
+ * `channel` deliberately cannot be set to 'website'. A website order is one
+ * the checkout wrote, and relabelling a hand-recorded sale as one would be a
+ * claim about where it came from that nobody could check — the database also
+ * holds website orders to a 7-digit contact, which an off-site buyer may not
+ * have. Neither direction is offered.
+ */
+export interface OrderPatch {
+  /** What was actually received. The line items keep what was asked. */
+  total?: number
+  channel?: Exclude<SalesChannel, 'website'>
+  /** ISO. The day the sale happened. */
+  soldAt?: string
+  buyerName?: string
+  buyerContact?: string
+  note?: string | null
+}
+
+/**
  * Storage-agnostic contract for the shop's data. The local implementation
  * (localDataService.ts) backs the app today; a Supabase implementation can
  * satisfy the same interface without touching any component.
@@ -82,6 +103,13 @@ export interface DataService {
   createOrder(input: NewOrderInput): Promise<Order>
   listOrders(): Promise<Order[]>
   updateOrderStatus(id: string, status: OrderStatus): Promise<Order>
+  /**
+   * Corrects a sale that is already recorded. Needed because the figure that
+   * matters — what was actually received — is the one most easily mistyped,
+   * and because a website order's total is set at checkout before any haggling
+   * at handover, so it is frequently not what ended up changing hands.
+   */
+  updateOrder(id: string, patch: OrderPatch): Promise<Order>
   /**
    * Books a sale made away from the website and marks its numbers sold, so
    * stock and takings move together instead of the stock being flipped by

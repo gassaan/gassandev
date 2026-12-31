@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { MessageCircle } from 'lucide-react'
+import { MessageCircle, Pencil } from 'lucide-react'
 import { dataService } from '@/data'
 import type { Order, OrderStatus } from '@/types'
 import { formatCurrency, formatMsisdn } from '@/utils/format'
 import { channelBadgeClass, channelLabel } from '@/utils/channels'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
+import { EditOrderModal } from '@/pages/admin/EditOrderModal'
 
 /**
  * The website's orders are a work queue — each one is somebody waiting to be
@@ -39,6 +40,7 @@ export function AdminOrders() {
   const [orders, setOrders] = useState<Order[]>([])
   const [loading, setLoading] = useState(true)
   const [scope, setScope] = useState<Scope>('all')
+  const [editing, setEditing] = useState<Order | null>(null)
 
   const visible = useMemo(() => {
     if (scope === 'website') return orders.filter((o) => o.channel === 'website')
@@ -56,6 +58,15 @@ export function AdminOrders() {
   async function handleStatusChange(order: Order, status: OrderStatus) {
     setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, status } : o)))
     await dataService.updateOrderStatus(order.id, status)
+  }
+
+  /**
+   * The saved row replaces the one in the list rather than being merged into
+   * it, so what is on screen is what the database actually stored — including
+   * anything it normalised on the way in, like an emptied buyer name.
+   */
+  function handleOrderSaved(updated: Order) {
+    setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)))
   }
 
   if (loading) return <p className="text-sm text-muted">Loading orders…</p>
@@ -138,14 +149,17 @@ export function AdminOrders() {
               <p className="text-xs text-muted">{new Date(order.createdAt).toLocaleString()}</p>
               <p className="font-numeric font-semibold text-ink">Total MVR {formatCurrency(order.total)}</p>
               {/* Line items carry the price the number was listed at; the total
-                  is what actually came in. On an off-site sale those routinely
-                  differ, and a card showing 7,900 above a total of 7,000 with
-                  no explanation reads as a mistake. Naming the gap turns it
-                  into the most useful figure here: what the channel cost you. */}
+                  is what actually came in. Those routinely differ, and a card
+                  showing 7,900 above a total of 7,000 with no explanation
+                  reads as a mistake. Naming the gap turns it into the most
+                  useful figure here: what the discount actually was. Website
+                  orders are included because their total can now be corrected
+                  to what was taken at handover, which is the whole point of
+                  being able to edit one. */}
               {(() => {
                 const listed = order.items.reduce((sum, i) => sum + i.price, 0)
                 const gap = order.total - listed
-                if (order.channel === 'website' || gap === 0) return null
+                if (gap === 0) return null
                 return (
                   <p className="text-xs text-muted">
                     Listed at <span className="font-numeric">MVR {formatCurrency(listed)}</span> ·{' '}
@@ -157,6 +171,15 @@ export function AdminOrders() {
               })()}
             </div>
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setEditing(order)}
+                aria-label={`Edit sale ${order.orderRef}`}
+                title="Correct this sale"
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-border bg-surface text-ink hover:bg-lagoon-soft"
+              >
+                <Pencil size={16} />
+              </button>
               <select
                 value={order.status}
                 onChange={(e) => handleStatusChange(order, e.target.value as OrderStatus)}
@@ -184,6 +207,14 @@ export function AdminOrders() {
           </div>
         </div>
       ))}
+
+      {editing && (
+        <EditOrderModal
+          order={editing}
+          onClose={() => setEditing(null)}
+          onSaved={handleOrderSaved}
+        />
+      )}
     </div>
   )
 }
